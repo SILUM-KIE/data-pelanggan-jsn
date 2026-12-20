@@ -59,6 +59,11 @@ jobs:
           if [ -f assets/icon-512.png ]; then
             for dir in android/app/src/main/res/mipmap-*; do
               if [ -d "$dir" ]; then
+                # Android adaptive icon folder must keep XML files, not PNG duplicates.
+                if [ "$(basename "$dir")" = "mipmap-anydpi-v26" ]; then
+                  rm -f "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
+                  continue
+                fi
                 cp assets/icon-512.png "$dir/ic_launcher.png"
                 cp assets/icon-512.png "$dir/ic_launcher_round.png"
               fi
