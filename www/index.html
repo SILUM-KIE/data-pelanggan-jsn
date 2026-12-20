@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+  <title>Data Pelanggan JSN — NOC &amp; Billing</title>
+  <!-- Untuk 100% offline di APK: simpan jsPDF & autoTable ke ./vendor/ lalu ganti src di bawah -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --bg-soft: #f1f5f9;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --brand: #0d9488;
+      --brand-dark: #0f766e;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --info: #0369a1;
+      --info-bg: #e0f2fe;
+      --radius: 14px;
+      --shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.14);
+      --font-scale: 1;
+    }
+    * { box-sizing: border-box; }
+    html { font-size: calc(16px * var(--font-scale)); }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      background:
+        radial-gradient(900px 420px at 10% -10%, rgba(13, 148, 136, 0.16), transparent 60%),
+        radial-gradient(800px 380px at 95% 0%, rgba(14, 165, 233, 0.12), transparent 55%),
+        var(--bg-soft);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
+
+    /* Topbar */
+    .topbar {
+      position: sticky; top: 10px; z-index: 20;
+      display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
+      background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      box-shadow: var(--shadow);
+    }
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    .logo-badge {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #2dd4bf, #0284c7);
+      display: grid; place-items: center; font-weight: 800; color: #062826; font-size: 14px;
+      box-shadow: 0 6px 16px rgba(45, 212, 191, 0.35);
+    }
+    .topbar h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+    .topbar small { color: #cbd5e1; font-size: 12px; display: block; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    input, select, button, textarea {
+      font: inherit; font-size: 13.5px; border-radius: 10px; border: 1px solid var(--line-strong);
+      padding: 8px 12px; background: #fff; color: var(--ink);
+      transition: border-color .15s ease, transform .08s ease, box-shadow .15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.18);
+    }
+    button { cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+    button:active { transform: scale(0.98); }
+
+    .btn-brand { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-brand:hover { background: var(--brand-dark); }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.24); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.22); }
+    .btn-warn { background: var(--warn-bg); color: var(--warn); border-color: #f59e0b; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: #ef4444; }
+    .btn-ok { background: var(--ok-bg); color: var(--ok); border-color: #22c55e; }
+    .btn-soft { background: #f8fafc; color: var(--ink); border-color: var(--line-strong); }
+    .btn-soft:hover { background: #e2e8f0; }
+
+    /* KPI Grid */
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 12px; margin: 14px 0;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 14px 16px; box-shadow: var(--shadow); position: relative; overflow: hidden;
+    }
+    .kpi::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+      background: var(--accent, var(--brand));
+    }
+    .kpi .lbl { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .kpi .val { font-size: 22px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .progress {
+      height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-top: 8px;
+    }
+    .progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #16a34a); }
+
+    /* Main Panel */
+    .panel {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 16px; box-shadow: var(--shadow);
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      padding-bottom: 12px; border-bottom: 1px solid var(--line);
+    }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 7px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+      background: #f8fafc; color: #334155; border: 1px solid var(--line-strong);
+    }
+    .chip.active { background: #0f172a; color: #fff; border-color: #0f172a; box-shadow: 0 4px 12px rgba(15,23,42,0.2); }
+    .search-box { min-width: 220px; }
+
+    .actions-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      margin-top: 12px;
+    }
+    .toggle-pill {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+      background: #f8fafc; border: 1px solid var(--line-strong); padding: 7px 11px; border-radius: 10px; cursor: pointer;
+    }
+
+    /* Table */
+    .table-wrap {
+      width: 100%; overflow: auto; max-height: 62vh;
+      border: 1px solid var(--line); border-radius: 12px; margin-top: 12px;
+    }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 960px; font-size: 13px; }
+    thead th {
+      position: sticky; top: 0; z-index: 5;
+      background: #f8fafc; color: #334155; font-size: 11.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .04em;
+      border-bottom: 1px solid var(--line-strong); padding: 10px 10px; text-align: left;
+    }
+    tbody td { border-bottom: 1px solid #f1f5f9; padding: 10px 10px; vertical-align: middle; }
+    tbody tr:hover td { background: #f8fafc; }
+    tbody tr.row-alert td { background: #fffbeb; }
+    tbody tr.row-alert:hover td { background: #fef3c7; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .nowrap { white-space: nowrap; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: .02em;
+    }
+    .b-lunas { background: var(--ok-bg); color: var(--ok); }
+    .b-nunggak { background: var(--danger-bg); color: var(--danger); }
+    .b-aktif { background: var(--info-bg); color: var(--info); }
+    .b-isolir { background: var(--warn-bg); color: var(--warn); }
+    .b-putus { background: #e2e8f0; color: #475569; }
+
+    .aksi { display: flex; gap: 5px; flex-wrap: nowrap; align-items: center; }
+    .aksi button { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+
+    /* Modal */
+    dialog {
+      border: none; border-radius: 16px; padding: 0; width: min(580px, 95vw);
+      background: var(--card); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+    }
+    dialog::backdrop { background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(3px); }
+    .dlg-head {
+      padding: 14px 18px; background: #0f172a; color: #fff;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .dlg-body { padding: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .dlg-body .full { grid-column: 1 / -1; }
+    .dlg-body label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px; }
+    .dlg-body input, .dlg-body select, .dlg-body textarea { width: 100%; }
+    .dlg-foot {
+      padding: 12px 18px; border-top: 1px solid var(--line); background: #f8fafc;
+      display: flex; justify-content: flex-end; gap: 8px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; z-index: 60;
+      background: #0f172a; color: #f8fafc; padding: 11px 16px; border-radius: 12px;
+      font-size: 13px; font-weight: 600; box-shadow: 0 14px 30px rgba(15,23,42,0.35);
+      opacity: 0; transform: translateY(10px); pointer-events: none; transition: all .2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .hide-ip-col .col-ip { display: none; }
+
+    @media print {
+      @page { size: A4 landscape; margin: 10mm; }
+      body { background: #fff; }
+      .topbar .controls, .kpis, .toolbar, .actions-bar, .aksi, dialog, .toast { display: none !important; }
+      .panel, .table-wrap { border: none; box-shadow: none; padding: 0; max-height: none; overflow: visible; }
+      table { min-width: 0; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand-row">
+        <div class="logo-badge">JSN</div>
+        <div>
+          <h1>Data Pelanggan JSN</h1>
+          <small>RT/RW Net Billing &amp; Isolir • IP &amp; No. HP Terpisah</small>
+        </div>
+      </div>
+      <div class="controls">
+        <select id="bulanSelect" aria-label="Pilih bulan"></select>
+        <button type="button" id="btnBulanBaru" class="btn-ghost">+ Bulan Baru</button>
+        <button type="button" id="btnTambah" class="btn-brand">+ Pelanggan</button>
+      </div>
+    </header>
+
+    <section class="kpis" id="kpiBox"></section>
+
+    <main class="panel">
+      <div class="toolbar">
+        <div class="filters" id="filterChips">
+          <button type="button" class="chip active" data-filter="all">Semua</button>
+          <button type="button" class="chip" data-filter="lunas">Lunas</button>
+          <button type="button" class="chip" data-filter="nunggak">Nunggak</button>
+          <button type="button" class="chip" data-filter="siap-isolir">Siap Isolir</button>
+          <button type="button" class="chip" data-filter="isolir">Isolir</button>
+          <button type="button" class="chip" data-filter="buka-isolir">Perlu Buka Isolir</button>
+        </div>
+        <input type="search" id="cariInput" class="search-box" placeholder="Cari nama, alamat, IP, No. HP..." />
+      </div>
+
+      <div class="actions-bar">
+        <div class="controls">
+          <button type="button" id="btnPdf" class="btn-brand">Export PDF (Landscape)</button>
+          <button type="button" id="btnCopyIp" class="btn-danger">Copy IP Isolir</button>
+          <label class="toggle-pill">
+            <input type="checkbox" id="chkHideIp" /> Sembunyikan IP di PDF
+          </label>
+        </div>
+        <div class="controls">
+          <button type="button" id="btnExportJson" class="btn-soft">Backup JSON</button>
+          <label class="toggle-pill btn-warn">
+            Restore JSON <input type="file" id="fileJson" accept=".json" hidden />
+          </label>
+          <label class="toggle-pill btn-ok">
+            Import CSV <input type="file" id="fileCsv" accept=".csv" hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Nama</th>
+              <th>Alamat</th>
+              <th class="nowrap">Paket</th>
+              <th class="col-ip nowrap">IP Address</th>
+              <th class="nowrap">No. HP</th>
+              <th class="nowrap">Tarif</th>
+              <th>Bayar</th>
+              <th>Jaringan</th>
+              <th class="aksi">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyPelanggan"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="dlgForm">
+    <form method="dialog" id="formPelanggan">
+      <div class="dlg-head">
+        <strong id="dlgTitle">Tambah Pelanggan</strong>
+        <button type="button" id="btnCloseDlg" class="btn-ghost" style="padding:4px 9px;">✕</button>
+      </div>
+      <div class="dlg-body">
+        <input type="hidden" id="editId" />
+        <div>
+          <label for="fNo">No Urut</label>
+          <input type="number" id="fNo" min="1" required />
+        </div>
+        <div>
+          <label for="fPaket">Paket (Mb)</label>
+          <input type="text" id="fPaket" placeholder="10" required />
+        </div>
+        <div class="full">
+          <label for="fNama">Nama Pelanggan</label>
+          <input type="text" id="fNama" required />
+        </div>
+        <div class="full">
+          <label for="fAlamat">Alamat</label>
+          <input type="text" id="fAlamat" required />
+        </div>
+        <div>
+          <label for="fIp">IP Address (Kolom Terpisah)</label>
+          <input type="text" id="fIp" class="mono" placeholder="192.168.10.15" />
+        </div>
+        <div>
+          <label for="fHp">No. HP / WA (Kolom Terpisah)</label>
+          <input type="text" id="fHp" class="mono" placeholder="081234567890" />
+        </div>
+        <div>
+          <label for="fTarif">Tarif Bulanan (Rp)</label>
+          <input type="number" id="fTarif" min="0" step="1000" value="110000" />
+        </div>
+        <div>
+          <label for="fBayar">Status Bayar</label>
+          <select id="fBayar">
+            <option value="Nunggak">Nunggak</option>
+            <option value="Lunas">Lunas</option>
+          </select>
+        </div>
+        <div class="full">
+          <label for="fJaringan">Status Jaringan</label>
+          <select id="fJaringan">
+            <option value="Aktif">Aktif</option>
+            <option value="Isolir">Isolir</option>
+            <option value="Putus">Putus</option>
+          </select>
+        </div>
+        <div class="full">
+          <label for="fCatatan">Catatan</label>
+          <textarea id="fCatatan" rows="2" placeholder="ODP / alasan isolir"></textarea>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" id="btnBatal" class="btn-soft">Batal</button>
+        <button type="submit" class="btn-brand">Simpan Data</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'jsn_data_pelanggan_v1';
+    const defaultMonth = new Date().toISOString().slice(0, 7);
+
+    let state = loadState();
+    let activeFilter = 'all';
+    let toastTimer = null;
+
+    function makeId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+      return {
+        currentMonth: defaultMonth,
+        months: {
+          [defaultMonth]: [
+            { id: makeId(), no: 1, nama: 'Hudi', alamat: 'Jl. Mawar', paket_mb: '10', ip: '192.168.10.2', hp: '081515391107', tarif: 110000, status_bayar: 'Lunas', status_jaringan: 'Aktif', catatan: '' },
+            { id: makeId(), no: 2, nama: 'Budi', alamat: 'RT 02', paket_mb: '20', ip: '192.168.10.15', hp: '081234567890', tarif: 150000, status_bayar: 'Nunggak', status_jaringan: 'Aktif', catatan: '' }
+          ]
+        }
+      };
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function getRows() {
+      return state.months[state.currentMonth] || [];
+    }
+
+    function setRows(rows) {
+      state.months[state.currentMonth] = rows;
+      saveState();
+      render();
+    }
+
+    function formatRp(n) {
+      return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+    }
+
+    function matchesFilter(r) {
+      if (activeFilter === 'lunas') return r.status_bayar === 'Lunas';
+      if (activeFilter === 'nunggak') return r.status_bayar === 'Nunggak';
+      if (activeFilter === 'siap-isolir') return r.status_bayar === 'Nunggak' && r.status_jaringan === 'Aktif';
+      if (activeFilter === 'isolir') return r.status_jaringan === 'Isolir';
+      if (activeFilter === 'buka-isolir') return r.status_bayar === 'Lunas' && r.status_jaringan === 'Isolir';
+      return true;
+    }
+
+    function getFilteredRows() {
+      const q = document.getElementById('cariInput').value.trim().toLowerCase();
+      return [...getRows()]
+        .sort((a, b) => Number(a.no) - Number(b.no))
+        .filter(r => {
+          if (!matchesFilter(r)) return false;
+          if (!q) return true;
+          return [r.nama, r.alamat, r.ip, r.hp, r.paket_mb].some(v => String(v || '').toLowerCase().includes(q));
+        });
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function renderMonths() {
+      const sel = document.getElementById('bulanSelect');
+      const keys = Object.keys(state.months).sort().reverse();
+      if (!keys.includes(state.currentMonth)) state.currentMonth = keys[0] || defaultMonth;
+      sel.innerHTML = keys.map(m => `<option value="${m}" ${m === state.currentMonth ? 'selected' : ''}>Periode ${m}</option>`).join('');
+    }
+
+    function renderKpis(rows) {
+      const aktif = rows.filter(r => r.status_jaringan === 'Aktif').length;
+      const lunas = rows.filter(r => r.status_bayar === 'Lunas').length;
+      const nunggak = rows.filter(r => r.status_bayar === 'Nunggak').length;
+      const isolir = rows.filter(r => r.status_jaringan === 'Isolir').length;
+      const siapIsolir = rows.filter(r => r.status_bayar === 'Nunggak' && r.status_jaringan === 'Aktif').length;
+      const totalTagihan = rows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalMasuk = rows.filter(r => r.status_bayar === 'Lunas').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const pct = totalTagihan > 0 ? Math.min(100, Math.round((totalMasuk / totalTagihan) * 100)) : 0;
+
+      document.getElementById('kpiBox').innerHTML = `
+        <div class="kpi" style="--accent:#0284c7;">
+          <div class="lbl">Pelanggan Aktif</div>
+          <div class="val">${aktif} <span style="font-size:13px;color:#64748b;font-weight:600;">/ ${rows.length}</span></div>
+          <div class="sub">Total terdaftar periode ini</div>
+        </div>
+        <div class="kpi" style="--accent:#16a34a;">
+          <div class="lbl">Lunas</div>
+          <div class="val">${lunas}</div>
+          <div class="sub">${pct}% dari target tagihan</div>
+        </div>
+        <div class="kpi" style="--accent:#dc2626;">
+          <div class="lbl">Nunggak</div>
+          <div class="val">${nunggak}</div>
+          <div class="sub">${siapIsolir} siap isolir</div>
+        </div>
+        <div class="kpi" style="--accent:#d97706;">
+          <div class="lbl">Terisolir</div>
+          <div class="val">${isolir}</div>
+          <div class="sub">IP masuk daftar blokir</div>
+        </div>
+        <div class="kpi" style="--accent:#0d9488;">
+          <div class="lbl">Kas Masuk</div>
+          <div class="val" style="font-size:18px;">${formatRp(totalMasuk)}</div>
+          <div class="progress"><span style="width:${pct}%"></span></div>
+        </div>
+      `;
+    }
+
+    function render() {
+      renderMonths();
+      const rows = [...getRows()].sort((a, b) => Number(a.no) - Number(b.no));
+      renderKpis(rows);
+      const filtered = getFilteredRows();
+
+      const tbody = document.getElementById('tbodyPelanggan');
+      tbody.innerHTML = filtered.map(r => {
+        const perluBuka = r.status_bayar === 'Lunas' && r.status_jaringan === 'Isolir';
+        const siapIsolir = r.status_bayar === 'Nunggak' && r.status_jaringan === 'Aktif';
+        return `
+          <tr class="${(perluBuka || siapIsolir) ? 'row-alert' : ''}">
+            <td class="mono nowrap">${r.no}</td>
+            <td>
+              <div style="font-weight:700;">${escapeHtml(r.nama)}</div>
+              ${perluBuka ? '<span class="badge b-lunas" style="margin-top:3px;">Perlu Buka Isolir</span>' : ''}
+            </td>
+            <td>${escapeHtml(r.alamat)}</td>
+            <td class="nowrap"><span class="badge b-aktif">${escapeHtml(r.paket_mb)} Mb</span></td>
+            <td class="col-ip mono nowrap">${escapeHtml(r.ip || '-')}</td>
+            <td class="mono nowrap">${escapeHtml(r.hp || '-')}</td>
+            <td class="mono nowrap">${formatRp(r.tarif)}</td>
+            <td><span class="badge ${r.status_bayar === 'Lunas' ? 'b-lunas' : 'b-nunggak'}">${r.status_bayar}</span></td>
+            <td><span class="badge ${r.status_jaringan === 'Aktif' ? 'b-aktif' : r.status_jaringan === 'Isolir' ? 'b-isolir' : 'b-putus'}">${r.status_jaringan}</span></td>
+            <td class="aksi">
+              <button type="button" class="btn-soft" onclick="toggleBayar('${r.id}')">${r.status_bayar === 'Lunas' ? 'Nunggak' : 'Lunas'}</button>
+              <button type="button" class="${r.status_jaringan === 'Isolir' ? 'btn-ok' : 'btn-warn'}" onclick="toggleIsolir('${r.id}')">${r.status_jaringan === 'Isolir' ? 'Buka' : 'Isolir'}</button>
+              <button type="button" class="btn-soft" onclick="openEdit('${r.id}')">Edit</button>
+              <button type="button" class="btn-danger" onclick="hapusPelanggan('${r.id}')">Hapus</button>
+            </td>
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="10" style="text-align:center;color:#64748b;padding:24px;">Tidak ada data pelanggan untuk filter ini.</td></tr>`;
+    }
+
+    window.toggleBayar = (id) => {
+      setRows(getRows().map(r => r.id === id ? { ...r, status_bayar: r.status_bayar === 'Lunas' ? 'Nunggak' : 'Lunas' } : r));
+      showToast('Status pembayaran diperbarui');
+    };
+    window.toggleIsolir = (id) => {
+      setRows(getRows().map(r => r.id === id ? { ...r, status_jaringan: r.status_jaringan === 'Isolir' ? 'Aktif' : 'Isolir' } : r));
+      showToast('Status jaringan diperbarui');
+    };
+
+    const dlg = document.getElementById('dlgForm');
+    function openEdit(id) {
+      const r = getRows().find(x => x.id === id);
+      if (!r) return;
+      document.getElementById('dlgTitle').textContent = 'Edit Pelanggan';
+      document.getElementById('editId').value = r.id;
+      document.getElementById('fNo').value = r.no;
+      document.getElementById('fNama').value = r.nama;
+      document.getElementById('fAlamat').value = r.alamat;
+      document.getElementById('fPaket').value = r.paket_mb;
+      document.getElementById('fIp').value = r.ip;
+      document.getElementById('fHp').value = r.hp;
+      document.getElementById('fTarif').value = r.tarif;
+      document.getElementById('fBayar').value = r.status_bayar;
+      document.getElementById('fJaringan').value = r.status_jaringan;
+      document.getElementById('fCatatan').value = r.catatan || '';
+      dlg.showModal();
+    }
+    window.openEdit = openEdit;
+
+    window.hapusPelanggan = (id) => {
+      const r = getRows().find(x => x.id === id);
+      if (!r) return;
+      if (!confirm(`Hapus pelanggan "${r.nama}" dari periode ${state.currentMonth}?`)) return;
+      setRows(getRows().filter(x => x.id !== id));
+      showToast(`Pelanggan "${r.nama}" dihapus`);
+    };
+
+    document.getElementById('btnTambah').addEventListener('click', () => {
+      const nextNo = getRows().reduce((m, r) => Math.max(m, Number(r.no || 0)), 0) + 1;
+      document.getElementById('formPelanggan').reset();
+      document.getElementById('dlgTitle').textContent = 'Tambah Pelanggan';
+      document.getElementById('editId').value = '';
+      document.getElementById('fNo').value = nextNo;
+      document.getElementById('fTarif').value = 110000;
+      dlg.showModal();
+    });
+    document.getElementById('btnCloseDlg').addEventListener('click', () => dlg.close());
+    document.getElementById('btnBatal').addEventListener('click', () => dlg.close());
+
+    document.getElementById('formPelanggan').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('editId').value;
+      const ipVal = document.getElementById('fIp').value.trim();
+      const rows = [...getRows()];
+      if (ipVal && rows.some(r => r.ip === ipVal && r.id !== id)) {
+        if (!confirm(`IP ${ipVal} sudah dipakai pelanggan lain. Tetap simpan?`)) return;
+      }
+      const record = {
+        id: id || makeId(),
+        no: Number(document.getElementById('fNo').value || 1),
+        nama: document.getElementById('fNama').value.trim(),
+        alamat: document.getElementById('fAlamat').value.trim(),
+        paket_mb: document.getElementById('fPaket').value.trim(),
+        ip: ipVal,
+        hp: document.getElementById('fHp').value.trim(),
+        tarif: Number(document.getElementById('fTarif').value || 0),
+        status_bayar: document.getElementById('fBayar').value,
+        status_jaringan: document.getElementById('fJaringan').value,
+        catatan: document.getElementById('fCatatan').value.trim()
+      };
+      setRows(id ? rows.map(r => r.id === id ? record : r) : [...rows, record]);
+      dlg.close();
+      showToast(id ? 'Data pelanggan diperbarui' : 'Pelanggan baru ditambahkan');
+    });
+
+    document.getElementById('bulanSelect').addEventListener('change', (e) => {
+      state.currentMonth = e.target.value;
+      saveState();
+      render();
+    });
+
+    document.getElementById('btnBulanBaru').addEventListener('click', () => {
+      const target = prompt('Masukkan periode baru (YYYY-MM):', defaultMonth);
+      if (!target || !/^\d{4}-\d{2}$/.test(target)) return;
+      if (state.months[target] && !confirm('Bulan sudah ada. Timpa dengan salinan pelanggan aktif?')) return;
+      state.months[target] = getRows().filter(r => r.status_jaringan !== 'Putus').map(r => ({
+        ...r, id: makeId(), status_bayar: 'Nunggak', status_jaringan: r.status_jaringan === 'Isolir' ? 'Isolir' : 'Aktif'
+      }));
+      state.currentMonth = target;
+      saveState();
+      render();
+      showToast(`Rekapan ${target} dibuat`);
+    });
+
+    document.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById('cariInput').addEventListener('input', render);
+    document.getElementById('chkHideIp').addEventListener('change', (e) => {
+      document.getElementById('tableWrap').classList.toggle('hide-ip-col', e.target.checked);
+    });
+
+    document.getElementById('btnCopyIp').addEventListener('click', async () => {
+      const ips = getRows()
+        .filter(r => r.status_jaringan === 'Isolir' || (r.status_bayar === 'Nunggak' && r.status_jaringan === 'Aktif'))
+        .map(r => r.ip).filter(Boolean);
+      if (!ips.length) return showToast('Tidak ada IP isolir/siap isolir');
+      const text = ips.join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`${ips.length} IP isolir disalin`);
+      } catch (_) {
+        prompt('Salin daftar IP isolir di bawah:', text);
+      }
+    });
+
+    document.getElementById('btnPdf').addEventListener('click', async () => {
+      const jsPDFCtor = window.jspdf?.jsPDF;
+      const rows = getFilteredRows();
+      const hideIp = document.getElementById('chkHideIp').checked;
+      const filename = `rekapan-pelanggan-jsn-${state.currentMonth}-${activeFilter}.pdf`;
+
+      if (!jsPDFCtor) {
+        showToast('jsPDF belum termuat, membuka print');
+        window.print();
+        return;
+      }
+
+      const allRows = getRows();
+      const totalTagihan = allRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalMasuk = allRows.filter(r => r.status_bayar === 'Lunas').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const sisaPiutang = Math.max(0, totalTagihan - totalMasuk);
+
+      const doc = new jsPDFCtor({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, 297, 25, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(15);
+      doc.text(`Rekapan Pelanggan JSN — ${state.currentMonth}`, 12, 12);
+      doc.setFontSize(10);
+      doc.text(
+        `Filter: ${activeFilter} | Baris: ${rows.length} | Masuk: ${formatRp(totalMasuk)} | Tagihan: ${formatRp(totalTagihan)} | Sisa: ${formatRp(sisaPiutang)}`,
+        12, 20
+      );
+
+      const head = ['No', 'Nama', 'Alamat', 'Paket', ...(hideIp ? [] : ['IP']), 'No. HP', 'Tarif', 'Bayar', 'Jaringan', 'Catatan'];
+      const body = rows.map(r => [
+        String(r.no), r.nama || '-', r.alamat || '-', `${r.paket_mb || '-'} Mb`,
+        ...(hideIp ? [] : [r.ip || '-']), String(r.hp || '-'), formatRp(r.tarif),
+        r.status_bayar, r.status_jaringan, r.catatan || '-'
+      ]);
+
+      if (typeof doc.autoTable === 'function') {
+        doc.autoTable({
+          head: [head], body, startY: 29,
+          styles: { fontSize: 8.5, cellPadding: 2.2, overflow: 'linebreak' },
+          headStyles: { fillColor: [13, 148, 136], fontSize: 8.5 },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          margin: { left: 10, right: 10 }
+        });
+      } else {
+        window.print();
+        return;
+      }
+
+      const capFiles = window.Capacitor?.Plugins?.Filesystem;
+      const capShare = window.Capacitor?.Plugins?.Share;
+      if (capFiles && capShare) {
+        try {
+          const base64 = doc.output('datauristring').split(',')[1];
+          const saved = await capFiles.writeFile({ path: filename, data: base64, directory: 'CACHE' });
+          await capShare.share({ title: filename, url: saved.uri });
+          return;
+        } catch (_) {}
+      }
+      doc.save(filename);
+      showToast(`File ${filename} diunduh`);
+    });
+
+    document.getElementById('btnExportJson').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `backup-pelanggan-jsn-${state.currentMonth}.json`;
+      a.click();
+      showToast('Backup JSON diunduh');
+    });
+
+    document.getElementById('fileJson').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        if (!parsed.months) throw new Error('Format tidak valid');
+        state = parsed;
+        saveState();
+        render();
+        showToast('Restore JSON berhasil');
+      } catch (err) {
+        alert('Gagal restore: ' + err.message);
+      }
+    });
+
+    document.getElementById('fileCsv').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const lines = (await f.text()).split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) return;
+      const sep = lines[0].includes(';') ? ';' : ',';
+      const headers = lines[0].split(sep).map(h => h.trim().toLowerCase());
+      const idx = (names) => headers.findIndex(h => names.some(n => h.includes(n)));
+      const iNo = idx(['no']), iNama = idx(['nama']), iAlamat = idx(['alamat']), iPaket = idx(['paket', 'mb']), iIp = idx(['ip']), iHp = idx(['hp', 'wa', 'telp']), iTarif = idx(['tarif', 'uang', 'nominal']);
+
+      const imported = lines.slice(1).map((line, i) => {
+        const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+        return {
+          id: makeId(),
+          no: Number(cols[iNo] || i + 1),
+          nama: cols[iNama] || '',
+          alamat: cols[iAlamat] || '',
+          paket_mb: cols[iPaket] || '10',
+          ip: cols[iIp] || '',
+          hp: cols[iHp] || '',
+          tarif: Number(String(cols[iTarif] || '110000').replace(/\D/g, '') || 110000),
+          status_bayar: 'Nunggak',
+          status_jaringan: 'Aktif',
+          catatan: ''
+        };
+      }).filter(r => r.nama);
+
+      setRows([...getRows(), ...imported]);
+      showToast(`${imported.length} pelanggan diimpor`);
+    });
+
+    render();
+  </script>
+</body>
+</html>

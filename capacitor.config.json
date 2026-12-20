@@ -1,0 +1,8 @@
+{
+  "appId": "com.jsn.pelanggan",
+  "appName": "Data Pelanggan JSN",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
