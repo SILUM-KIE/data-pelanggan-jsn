@@ -275,6 +275,7 @@
       <div class="actions-bar">
         <div class="controls">
           <button type="button" id="btnPdf" class="btn-brand">Export PDF (Landscape)</button>
+          <button type="button" id="btnJpg" class="btn-ok">Export JPG</button>
           <button type="button" id="btnCopyIp" class="btn-danger">Copy IP Isolir</button>
           <label class="toggle-pill">
             <input type="checkbox" id="chkHideIp" /> Sembunyikan IP di PDF
@@ -302,6 +303,8 @@
           <button type="button" id="btnBulkIsolir" class="btn-warn">Set Isolir</button>
           <button type="button" id="btnBulkBuka" class="btn-soft">Buka Isolir</button>
           <button type="button" id="btnBulkHapus" class="btn-danger">Hapus Terpilih</button>
+          <button type="button" id="btnBulkPdf" class="btn-brand">PDF Terpilih</button>
+          <button type="button" id="btnBulkJpg" class="btn-ok">JPG Terpilih</button>
           <button type="button" id="btnBulkClear" class="btn-soft">Batal Pilih</button>
         </div>
       </div>
@@ -880,11 +883,31 @@
       }
     });
 
-    document.getElementById('btnPdf').addEventListener('click', async () => {
+    function getExportRows() {
+      if (selectedIds.size > 0) {
+        return [...getRows()]
+          .filter(r => selectedIds.has(r.id))
+          .sort((a, b) => Number(a.no) - Number(b.no));
+      }
+      return getFilteredRows();
+    }
+
+    function getExportLabel() {
+      return selectedIds.size > 0 ? `checklist-${selectedIds.size}` : activeFilter;
+    }
+
+    async function doExportPdf() {
       const jsPDFCtor = window.jspdf?.jsPDF;
-      const rows = getFilteredRows();
+      const rows = getExportRows();
+      const label = getExportLabel();
+      const isChecklist = selectedIds.size > 0;
       const hideIp = document.getElementById('chkHideIp').checked;
-      const filename = `rekapan-pelanggan-jsn-${state.currentMonth}-${activeFilter}.pdf`;
+      const filename = `rekapan-pelanggan-jsn-${state.currentMonth}-${label}.pdf`;
+
+      if (!rows.length) {
+        showToast('Tidak ada data untuk diexport');
+        return;
+      }
 
       if (!jsPDFCtor) {
         showToast('jsPDF belum termuat, membuka print');
@@ -892,10 +915,10 @@
         return;
       }
 
-      const allRows = getRows();
-      const totalTagihan = allRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
-      const totalTunai = allRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'Tunai').reduce((s, r) => s + Number(r.tarif || 0), 0);
-      const totalTf = allRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'TF').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const calcRows = isChecklist ? rows : getRows();
+      const totalTagihan = calcRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalTunai = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'Tunai').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalTf = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'TF').reduce((s, r) => s + Number(r.tarif || 0), 0);
       const totalMasuk = totalTunai + totalTf;
       const sisaPiutang = Math.max(0, totalTagihan - totalMasuk);
 
@@ -904,10 +927,10 @@
       doc.rect(0, 0, 297, 26, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(14);
-      doc.text(`Rekapan Pelanggan JSN — ${state.currentMonth}`, 12, 11);
+      doc.text(`Rekapan Pelanggan JSN — ${state.currentMonth}${isChecklist ? ' (Checklist Terpilih)' : ''}`, 12, 11);
       doc.setFontSize(9.5);
       doc.text(
-        `Filter: ${activeFilter} | Baris: ${rows.length} | Tunai: ${formatRp(totalTunai)} | TF: ${formatRp(totalTf)} | Total Masuk: ${formatRp(totalMasuk)} | Sisa: ${formatRp(sisaPiutang)}`,
+        `Sumber: ${isChecklist ? rows.length + ' Checklist' : 'Filter ' + activeFilter} | Tunai: ${formatRp(totalTunai)} | TF: ${formatRp(totalTf)} | Total Masuk: ${formatRp(totalMasuk)} | Sisa: ${formatRp(sisaPiutang)}`,
         12, 20
       );
 
@@ -942,8 +965,176 @@
         } catch (_) {}
       }
       doc.save(filename);
-      showToast(`File ${filename} diunduh`);
-    });
+      showToast(`File ${filename} diunduh (${rows.length} baris)`);
+    }
+
+    async function doExportJpg() {
+      const rows = getExportRows();
+      const label = getExportLabel();
+      const isChecklist = selectedIds.size > 0;
+      const hideIp = document.getElementById('chkHideIp').checked;
+      const filename = `rekapan-pelanggan-jsn-${state.currentMonth}-${label}.jpg`;
+
+      if (!rows.length) {
+        showToast('Tidak ada data untuk diexport');
+        return;
+      }
+
+      const calcRows = isChecklist ? rows : getRows();
+      const totalTagihan = calcRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalTunai = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'Tunai').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalTf = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'TF').reduce((s, r) => s + Number(r.tarif || 0), 0);
+      const totalMasuk = totalTunai + totalTf;
+      const sisaPiutang = Math.max(0, totalTagihan - totalMasuk);
+
+      const cols = [
+        { key: 'no', title: 'No', w: 50 },
+        { key: 'nama', title: 'Nama', w: 185 },
+        { key: 'alamat', title: 'Alamat', w: 185 },
+        { key: 'paket', title: 'Paket', w: 80 },
+        ...(hideIp ? [] : [{ key: 'ip', title: 'IP Address', w: 140 }]),
+        { key: 'hp', title: 'No. HP', w: 135 },
+        { key: 'tarif', title: 'Tarif', w: 115 },
+        { key: 'bayar', title: 'Bayar', w: 85 },
+        { key: 'metode', title: 'Metode', w: 105 },
+        { key: 'jaringan', title: 'Jaringan', w: 85 },
+        { key: 'catatan', title: 'Catatan', w: 180 }
+      ];
+
+      const padX = 24;
+      const headerH = 84;
+      const thH = 38;
+      const rowH = 32;
+      const footH = 44;
+      const tableW = cols.reduce((s, c) => s + c.w, 0);
+      const width = tableW + padX * 2;
+      const height = headerH + thH + rows.length * rowH + footH + 16;
+
+      const scale = 2; // Crisp HD output
+      const canvas = document.createElement('canvas');
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+
+      // Background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      // Top Header Banner
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, width, headerH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      ctx.fillText(`Rekapan Pelanggan JSN — ${state.currentMonth}${isChecklist ? ' (Checklist Terpilih)' : ''}`, padX, 34);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '14px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      ctx.fillText(
+        `Sumber: ${isChecklist ? rows.length + ' Checklist' : 'Filter ' + activeFilter}  |  Tunai: ${formatRp(totalTunai)}  |  TF: ${formatRp(totalTf)}  |  Total Masuk: ${formatRp(totalMasuk)}  |  Sisa: ${formatRp(sisaPiutang)}`,
+        padX, 62
+      );
+
+      // Table Header
+      let y = headerH;
+      ctx.fillStyle = '#0d9488';
+      ctx.fillRect(padX, y, tableW, thH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      let x = padX;
+      cols.forEach(c => {
+        ctx.fillText(c.title, x + 8, y + 24);
+        x += c.w;
+      });
+      y += thH;
+
+      // Helper to clip text neatly inside column
+      function drawCellText(text, cx, cy, maxW) {
+        const s = String(text ?? '-');
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx + 4, cy - 18, maxW - 8, rowH);
+        ctx.clip();
+        ctx.fillText(s, cx + 8, cy);
+        ctx.restore();
+      }
+
+      // Table Rows
+      ctx.font = '12.5px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      rows.forEach((r, idx) => {
+        ctx.fillStyle = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+        ctx.fillRect(padX, y, tableW, rowH);
+
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, y + rowH);
+        ctx.lineTo(padX + tableW, y + rowH);
+        ctx.stroke();
+
+        const dataMap = {
+          no: String(r.no),
+          nama: r.nama || '-',
+          alamat: r.alamat || '-',
+          paket: `${r.paket_mb || '-'} Mb`,
+          ip: r.ip || '-',
+          hp: String(r.hp || '-'),
+          tarif: formatRp(r.tarif),
+          bayar: r.status_bayar,
+          metode: r.metode_bayar === 'TF' ? (r.cek_tf ? 'TF (Cek)' : 'TF (Belum)') : (r.metode_bayar || '-'),
+          jaringan: r.status_jaringan,
+          catatan: r.catatan || '-'
+        };
+
+        x = padX;
+        cols.forEach(c => {
+          if (c.key === 'bayar') {
+            ctx.fillStyle = r.status_bayar === 'Lunas' ? '#15803d' : '#b91c1c';
+          } else if (c.key === 'jaringan') {
+            ctx.fillStyle = r.status_jaringan === 'Isolir' ? '#b45309' : r.status_jaringan === 'Aktif' ? '#0369a1' : '#475569';
+          } else {
+            ctx.fillStyle = '#0f172a';
+          }
+          drawCellText(dataMap[c.key], x, y + 21, c.w);
+          x += c.w;
+        });
+
+        y += rowH;
+      });
+
+      // Outer border
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padX, headerH, tableW, thH + rows.length * rowH);
+
+      // Footer
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      const ts = new Date().toLocaleString('id-ID');
+      ctx.fillText(`Dicetak dari Data Pelanggan JSN • ${ts} • Total ${rows.length} baris`, padX, y + 26);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      const capFiles = window.Capacitor?.Plugins?.Filesystem;
+      const capShare = window.Capacitor?.Plugins?.Share;
+      if (capFiles && capShare) {
+        try {
+          const base64 = dataUrl.split(',')[1];
+          const saved = await capFiles.writeFile({ path: filename, data: base64, directory: 'CACHE' });
+          await capShare.share({ title: filename, url: saved.uri });
+          return;
+        } catch (_) {}
+      }
+
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      a.click();
+      showToast(`File ${filename} diunduh (${rows.length} baris)`);
+    }
+
+    document.getElementById('btnPdf').addEventListener('click', doExportPdf);
+    document.getElementById('btnJpg').addEventListener('click', doExportJpg);
+    document.getElementById('btnBulkPdf').addEventListener('click', doExportPdf);
+    document.getElementById('btnBulkJpg').addEventListener('click', doExportJpg);
 
     document.getElementById('btnExportJson').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
