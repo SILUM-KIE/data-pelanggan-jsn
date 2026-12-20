@@ -1171,13 +1171,34 @@
     document.getElementById('btnBulkPdf').addEventListener('click', doExportPdf);
     document.getElementById('btnBulkJpg').addEventListener('click', doExportJpg);
 
-    document.getElementById('btnExportJson').addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `backup-pelanggan-jsn-${state.currentMonth}.json`;
-      a.click();
-      showToast('Backup JSON diunduh');
+    document.getElementById('btnExportJson').addEventListener('click', async () => {
+      const filename = `backup-pelanggan-jsn-${state.currentMonth}.json`;
+      try {
+        const json = JSON.stringify(state, null, 2);
+        if (window.Capacitor?.isNativePlatform?.() && typeof window.jsnSaveFile === 'function') {
+          // Android: kirim file melalui dialog berbagi/simpan bawaan Android.
+          const base64 = btoa(unescape(encodeURIComponent(json)));
+          await window.jsnSaveFile({ filename, base64 });
+          showToast('Pilih Simpan/Files agar backup masuk ke Download');
+          return;
+        }
+
+        // Browser: unduh langsung sebagai file JSON.
+        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('Backup JSON mulai diunduh');
+      } catch (err) {
+        console.error('Backup JSON gagal:', err);
+        alert('Backup JSON gagal: ' + (err?.message || 'Terjadi kesalahan'));
+      }
     });
 
     function validateBackup(parsed) {
