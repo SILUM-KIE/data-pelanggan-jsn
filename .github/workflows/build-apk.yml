@@ -1,13 +1,22 @@
-name: Build Debug APK
+name: Build Data Pelanggan JSN APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsn-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: Build Android Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -16,49 +25,57 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: 20
+          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
+
+      - name: Build native export bridge
+        run: |
+          mkdir -p www/vendor
+          npx esbuild src/native-export.js --bundle --format=iife --target=es2018 --outfile=www/vendor/native-export.js
+
+      - name: Prepare offline PDF libraries
+        run: |
+          mkdir -p www/vendor
+          cp node_modules/jspdf/dist/jspdf.umd.min.js www/vendor/jspdf.umd.min.js
+          cp node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.min.js www/vendor/jspdf.plugin.autotable.min.js
 
       - name: Initialize Android project if missing
         run: |
-          if [ ! -d "android" ]; then
-            npx --no-install cap add android
+          if [ ! -d android ]; then
+            npx cap add android
           fi
-          npx --no-install cap sync android
+          npx cap sync android
 
-      - name: Apply JSN app icon to Android mipmap
+      - name: Apply optional app icon
         run: |
-          if [ -f "assets/icon-512.png" ]; then
-            rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.png \
-                  android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.png \
-                  android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_foreground.png
-            for dir in android/app/src/main/res/mipmap-hdpi \
-                       android/app/src/main/res/mipmap-mdpi \
-                       android/app/src/main/res/mipmap-xhdpi \
-                       android/app/src/main/res/mipmap-xxhdpi \
-                       android/app/src/main/res/mipmap-xxxhdpi; do
+          if [ -f assets/icon-512.png ]; then
+            for dir in android/app/src/main/res/mipmap-*; do
               if [ -d "$dir" ]; then
-                cp -f assets/icon-512.png "$dir/ic_launcher.png"
-                cp -f assets/icon-512.png "$dir/ic_launcher_round.png"
-                cp -f assets/icon-512.png "$dir/ic_launcher_foreground.png"
+                cp assets/icon-512.png "$dir/ic_launcher.png"
+                cp assets/icon-512.png "$dir/ic_launcher_round.png"
               fi
             done
           fi
 
       - name: Build Debug APK
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: data-pelanggan-jsn-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
