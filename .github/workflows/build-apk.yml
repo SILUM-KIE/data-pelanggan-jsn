@@ -26,6 +26,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -58,7 +59,7 @@ jobs:
         run: |
           if [ -f assets/icon-512.png ]; then
             for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ] && [ "$(basename "$dir")" != "mipmap-anydpi-v26" ]; then
+              if [ -d "$dir" ]; then
                 cp assets/icon-512.png "$dir/ic_launcher.png"
                 cp assets/icon-512.png "$dir/ic_launcher_round.png"
               fi
