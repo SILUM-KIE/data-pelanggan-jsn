@@ -58,7 +58,7 @@ jobs:
         run: |
           if [ -f assets/icon-512.png ]; then
             for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ]; then
+              if [ -d "$dir" ] && [ "$(basename "$dir")" != "mipmap-anydpi-v26" ]; then
                 cp assets/icon-512.png "$dir/ic_launcher.png"
                 cp assets/icon-512.png "$dir/ic_launcher_round.png"
               fi
