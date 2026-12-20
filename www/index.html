@@ -3,11 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Aplikasi pengelolaan pelanggan dan billing RT/RW Net JSN." />
   <title>Data Pelanggan JSN — NOC &amp; Billing</title>
-  <!-- Untuk 100% offline di APK: simpan jsPDF & autoTable ke ./vendor/ lalu ganti src di bawah -->
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <!-- Library lokal: disalin dari node_modules saat GitHub Actions build -->
+  <script src="./vendor/jspdf.umd.min.js"></script>
+  <script src="./vendor/jspdf.plugin.autotable.min.js"></script>
+  <script src="./vendor/native-export.js"></script>
   <style>
     :root {
       --bg-soft: #f1f5f9;
@@ -227,6 +229,27 @@
 
     .hide-ip-col .col-ip { display: none; }
 
+    @media (max-width: 720px) {
+      .wrap { padding: 9px; }
+      .topbar { position: static; padding: 12px; }
+      .topbar h1 { font-size: 16px; }
+      .controls { width: 100%; }
+      .controls > button, .controls > select { flex: 1 1 auto; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi { padding: 11px; }
+      .kpi .val { font-size: 17px; overflow-wrap: anywhere; }
+      .panel { padding: 10px; }
+      .toolbar { align-items: stretch; }
+      .filters { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+      .chip { white-space: nowrap; }
+      .search-box { width: 100%; min-width: 0; }
+      .actions-bar, .actions-bar .controls { align-items: stretch; }
+      .actions-bar button { flex: 1 1 44%; justify-content: center; }
+      .dlg-body { grid-template-columns: 1fr; }
+      .dlg-body .full { grid-column: auto; }
+      .toast { left: 10px; right: 10px; bottom: 10px; text-align: center; }
+    }
+
     @media print {
       @page { size: A4 landscape; margin: 10mm; }
       body { background: #fff; }
@@ -415,7 +438,8 @@
 
   <script>
     const STORAGE_KEY = 'jsn_data_pelanggan_v1';
-    const defaultMonth = new Date().toISOString().slice(0, 7);
+    const nowLocal = new Date();
+    const defaultMonth = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}`;
 
     let state = loadState();
     let activeFilter = 'all';
@@ -471,7 +495,14 @@
     }
 
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        return true;
+      } catch (err) {
+        console.error('Gagal menyimpan data lokal:', err);
+        showToast('Penyimpanan penuh/gagal. Segera buat Backup JSON.');
+        return false;
+      }
     }
 
     function getRows() {
@@ -915,7 +946,7 @@
         return;
       }
 
-      const calcRows = isChecklist ? rows : getRows();
+      const calcRows = rows;
       const totalTagihan = calcRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
       const totalTunai = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'Tunai').reduce((s, r) => s + Number(r.tarif || 0), 0);
       const totalTf = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'TF').reduce((s, r) => s + Number(r.tarif || 0), 0);
@@ -954,15 +985,17 @@
         return;
       }
 
-      const capFiles = window.Capacitor?.Plugins?.Filesystem;
-      const capShare = window.Capacitor?.Plugins?.Share;
-      if (capFiles && capShare) {
+      if (window.Capacitor?.isNativePlatform?.() && typeof window.jsnSaveFile === 'function') {
         try {
           const base64 = doc.output('datauristring').split(',')[1];
-          const saved = await capFiles.writeFile({ path: filename, data: base64, directory: 'CACHE' });
-          await capShare.share({ title: filename, url: saved.uri });
+          await window.jsnSaveFile({ filename, base64 });
+          showToast(`File ${filename} siap dibagikan/disimpan`);
           return;
-        } catch (_) {}
+        } catch (err) {
+          console.error('Ekspor PDF native gagal:', err);
+          showToast('Gagal membuka penyimpanan Android. Coba lagi.');
+          return;
+        }
       }
       doc.save(filename);
       showToast(`File ${filename} diunduh (${rows.length} baris)`);
@@ -980,7 +1013,7 @@
         return;
       }
 
-      const calcRows = isChecklist ? rows : getRows();
+      const calcRows = rows;
       const totalTagihan = calcRows.filter(r => r.status_jaringan !== 'Putus').reduce((s, r) => s + Number(r.tarif || 0), 0);
       const totalTunai = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'Tunai').reduce((s, r) => s + Number(r.tarif || 0), 0);
       const totalTf = calcRows.filter(r => r.status_bayar === 'Lunas' && r.metode_bayar === 'TF').reduce((s, r) => s + Number(r.tarif || 0), 0);
@@ -1113,15 +1146,17 @@
       ctx.fillText(`Dicetak dari Data Pelanggan JSN • ${ts} • Total ${rows.length} baris`, padX, y + 26);
 
       const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
-      const capFiles = window.Capacitor?.Plugins?.Filesystem;
-      const capShare = window.Capacitor?.Plugins?.Share;
-      if (capFiles && capShare) {
+      if (window.Capacitor?.isNativePlatform?.() && typeof window.jsnSaveFile === 'function') {
         try {
           const base64 = dataUrl.split(',')[1];
-          const saved = await capFiles.writeFile({ path: filename, data: base64, directory: 'CACHE' });
-          await capShare.share({ title: filename, url: saved.uri });
+          await window.jsnSaveFile({ filename, base64 });
+          showToast(`File ${filename} siap dibagikan/disimpan`);
           return;
-        } catch (_) {}
+        } catch (err) {
+          console.error('Ekspor JPG native gagal:', err);
+          showToast('Gagal membuka penyimpanan Android. Coba lagi.');
+          return;
+        }
       }
 
       const a = document.createElement('a');
@@ -1145,62 +1180,137 @@
       showToast('Backup JSON diunduh');
     });
 
+    function validateBackup(parsed) {
+      if (!parsed || typeof parsed !== 'object' || !parsed.months || typeof parsed.months !== 'object' || Array.isArray(parsed.months)) {
+        throw new Error('Struktur backup tidak valid.');
+      }
+      const monthKeys = Object.keys(parsed.months);
+      if (!monthKeys.length) throw new Error('Backup tidak memiliki periode data.');
+      const cleanMonths = {};
+      for (const month of monthKeys) {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Array.isArray(parsed.months[month])) {
+          throw new Error(`Data periode ${month} tidak valid.`);
+        }
+        cleanMonths[month] = parsed.months[month].map((r, i) => {
+          if (!r || typeof r !== 'object' || !String(r.nama || '').trim()) {
+            throw new Error(`Data pelanggan baris ${i + 1} pada ${month} tidak valid.`);
+          }
+          const statusBayar = r.status_bayar === 'Lunas' ? 'Lunas' : 'Nunggak';
+          const statusJaringan = ['Aktif', 'Isolir', 'Putus'].includes(r.status_jaringan) ? r.status_jaringan : 'Aktif';
+          const metode = ['Tunai', 'TF'].includes(r.metode_bayar) ? r.metode_bayar : '';
+          return normalizeRow({
+            ...r,
+            id: String(r.id || makeId()),
+            no: Math.max(1, Number(r.no) || i + 1),
+            nama: String(r.nama).trim(),
+            alamat: String(r.alamat || ''),
+            paket_mb: String(r.paket_mb || '10'),
+            ip: String(r.ip || ''),
+            hp: String(r.hp || ''),
+            tarif: Math.max(0, Number(r.tarif) || 0),
+            status_bayar: statusBayar,
+            metode_bayar: statusBayar === 'Lunas' ? metode : '',
+            cek_tf: Boolean(r.cek_tf),
+            status_jaringan: statusJaringan,
+            catatan: String(r.catatan || '')
+          });
+        });
+      }
+      const currentMonth = cleanMonths[parsed.currentMonth] ? parsed.currentMonth : monthKeys.sort().at(-1);
+      return { currentMonth, months: cleanMonths };
+    }
+
     document.getElementById('fileJson').addEventListener('change', async (e) => {
-      const f = e.target.files?.[0];
+      const input = e.target;
+      const f = input.files?.[0];
       if (!f) return;
       try {
-        const parsed = JSON.parse(await f.text());
-        if (!parsed.months) throw new Error('Format tidak valid');
-        Object.keys(parsed.months).forEach(m => {
-          parsed.months[m] = (parsed.months[m] || []).map(normalizeRow);
-        });
-        selectedIds.clear();
+        const parsed = validateBackup(JSON.parse(await f.text()));
+        if (!confirm(`Restore akan mengganti seluruh data aplikasi dengan ${Object.keys(parsed.months).length} periode dari file backup. Lanjutkan?`)) return;
+        // Simpan salinan data lama sebagai pemulihan darurat sebelum restore.
+        try { localStorage.setItem(`${STORAGE_KEY}_before_restore`, JSON.stringify(state)); } catch (_) {}
+        const previousState = state;
         state = parsed;
-        saveState();
+        selectedIds.clear();
+        activeFilter = 'all';
+        document.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.filter === 'all'));
+        if (!saveState()) {
+          state = previousState;
+          throw new Error('Restore gagal disimpan. Data sebelumnya tetap digunakan.');
+        }
         render();
         showToast('Restore JSON berhasil');
       } catch (err) {
         alert('Gagal restore: ' + err.message);
+      } finally {
+        input.value = '';
       }
     });
 
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], field = '', quoted = false;
+      const input = String(text || '').replace(/^\uFEFF/, '');
+      for (let i = 0; i < input.length; i++) {
+        const ch = input[i], next = input[i + 1];
+        if (ch === '"') {
+          if (quoted && next === '"') { field += '"'; i++; }
+          else quoted = !quoted;
+        } else if (!quoted && (ch === ',' || ch === ';' || ch === '\t')) {
+          row.push(field.trim()); field = '';
+        } else if (!quoted && (ch === '\n' || ch === '\r')) {
+          if (ch === '\r' && next === '\n') i++;
+          row.push(field.trim()); field = '';
+          if (row.some(v => v !== '')) rows.push(row);
+          row = [];
+        } else field += ch;
+      }
+      row.push(field.trim());
+      if (row.some(v => v !== '')) rows.push(row);
+      if (quoted) throw new Error('CSV memiliki tanda kutip yang belum ditutup.');
+      return rows;
+    }
+
     document.getElementById('fileCsv').addEventListener('change', async (e) => {
-      const f = e.target.files?.[0];
+      const input = e.target;
+      const f = input.files?.[0];
       if (!f) return;
-      const lines = (await f.text()).split(/\r?\n/).filter(Boolean);
-      if (lines.length < 2) return;
-      const sep = lines[0].includes(';') ? ';' : ',';
-      const headers = lines[0].split(sep).map(h => h.trim().toLowerCase());
-      const idx = (names) => headers.findIndex(h => names.some(n => h.includes(n)));
-      const iNo = idx(['no']), iNama = idx(['nama']), iAlamat = idx(['alamat']), iPaket = idx(['paket', 'mb']),
-            iIp = idx(['ip']), iHp = idx(['hp', 'wa', 'telp']), iTarif = idx(['tarif', 'uang', 'nominal']),
-            iMetode = idx(['metode', 'tf', 'tunai']);
-
-      const imported = lines.slice(1).map((line, i) => {
-        const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
-        const rawMetode = iMetode >= 0 ? (cols[iMetode] || '').toLowerCase() : '';
-        const metode = rawMetode.includes('tf') || rawMetode.includes('transfer') ? 'TF'
-                     : rawMetode.includes('tunai') || rawMetode.includes('cash') ? 'Tunai' : '';
-        return {
-          id: makeId(),
-          no: Number(cols[iNo] || i + 1),
-          nama: cols[iNama] || '',
-          alamat: cols[iAlamat] || '',
-          paket_mb: cols[iPaket] || '10',
-          ip: cols[iIp] || '',
-          hp: cols[iHp] || '',
-          tarif: Number(String(cols[iTarif] || '110000').replace(/\D/g, '') || 110000),
-          status_bayar: metode ? 'Lunas' : 'Nunggak',
-          metode_bayar: metode,
-          status_jaringan: 'Aktif',
-          catatan: ''
-        };
-      }).filter(r => r.nama);
-
-      setRows([...getRows(), ...imported]);
-      showToast(`${imported.length} pelanggan diimpor`);
+      try {
+        const matrix = parseCsv(await f.text());
+        if (matrix.length < 2) throw new Error('File CSV tidak berisi baris pelanggan.');
+        const headers = matrix[0].map(h => h.toLowerCase().replace(/\s+/g, ' ').trim());
+        const idx = (names) => headers.findIndex(h => names.some(n => h === n || h.includes(n)));
+        const iNo = idx(['no urut', 'no']), iNama = idx(['nama pelanggan', 'nama']), iAlamat = idx(['alamat']),
+          iPaket = idx(['paket', 'mb']), iIp = idx(['ip address', 'ip']), iHp = idx(['no. hp', 'no hp', 'hp', 'wa', 'telp']),
+          iTarif = idx(['tarif', 'nominal', 'uang']), iMetode = idx(['metode bayar', 'metode']);
+        if (iNama < 0) throw new Error('Kolom Nama tidak ditemukan.');
+        const imported = matrix.slice(1).map((cols, i) => {
+          const val = n => n >= 0 ? String(cols[n] ?? '').trim() : '';
+          const rawMetode = val(iMetode).toLowerCase();
+          const metode = rawMetode.includes('tf') || rawMetode.includes('transfer') ? 'TF'
+            : rawMetode.includes('tunai') || rawMetode.includes('cash') ? 'Tunai' : '';
+          const rawTarif = val(iTarif).replace(/[^\d-]/g, '');
+          return {
+            id: makeId(), no: Math.max(1, Number(val(iNo)) || i + 1), nama: val(iNama), alamat: val(iAlamat),
+            paket_mb: val(iPaket) || '10', ip: val(iIp), hp: val(iHp), tarif: Math.max(0, Number(rawTarif) || 110000),
+            status_bayar: metode ? 'Lunas' : 'Nunggak', metode_bayar: metode, cek_tf: false,
+            status_jaringan: 'Aktif', catatan: ''
+          };
+        }).filter(r => r.nama);
+        if (!imported.length) throw new Error('Tidak ada baris pelanggan valid untuk diimpor.');
+        const existingIps = new Set(getRows().map(r => r.ip).filter(Boolean));
+        const duplicates = imported.filter(r => r.ip && existingIps.has(r.ip)).length;
+        const promptMsg = `Akan menambahkan ${imported.length} pelanggan ke periode ${state.currentMonth}.` +
+          (duplicates ? `\nPeringatan: ${duplicates} IP sudah ada pada data periode ini.` : '') + '\nLanjutkan?';
+        if (!confirm(promptMsg)) return;
+        setRows([...getRows(), ...imported]);
+        showToast(`${imported.length} pelanggan diimpor`);
+      } catch (err) {
+        alert('Gagal impor CSV: ' + err.message);
+      } finally {
+        input.value = '';
+      }
     });
-
     render();
   </script>
 </body>
