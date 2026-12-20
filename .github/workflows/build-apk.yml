@@ -30,9 +30,9 @@ jobs:
       - name: Initialize Android project if missing
         run: |
           if [ ! -d "android" ]; then
-            npx cap add android
+            npx --no-install cap add android
           fi
-          npx cap sync android
+          npx --no-install cap sync android
 
       - name: Apply JSN app icon to Android mipmap
         run: |
