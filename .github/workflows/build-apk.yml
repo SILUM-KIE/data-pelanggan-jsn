@@ -37,7 +37,14 @@ jobs:
       - name: Apply JSN app icon to Android mipmap
         run: |
           if [ -f "assets/icon-512.png" ]; then
-            for dir in android/app/src/main/res/mipmap-*; do
+            rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.png \
+                  android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.png \
+                  android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_foreground.png
+            for dir in android/app/src/main/res/mipmap-hdpi \
+                       android/app/src/main/res/mipmap-mdpi \
+                       android/app/src/main/res/mipmap-xhdpi \
+                       android/app/src/main/res/mipmap-xxhdpi \
+                       android/app/src/main/res/mipmap-xxxhdpi; do
               if [ -d "$dir" ]; then
                 cp -f assets/icon-512.png "$dir/ic_launcher.png"
                 cp -f assets/icon-512.png "$dir/ic_launcher_round.png"
