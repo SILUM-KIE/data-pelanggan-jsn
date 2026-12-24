@@ -53,6 +53,10 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+      - name: Show generated Gradle
+      run: |
+        echo "===== APP BUILD GRADLE ====="
+        cat android/app/build.gradle
 
       - name: Apply optional app icon
         run: |
