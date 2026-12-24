@@ -1,3 +1,4 @@
+
 name: Build Data Pelanggan JSN APK
 
 on:
@@ -17,6 +18,7 @@ jobs:
     name: Build Android signed APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,13 +78,68 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          test -n "$SIGNING_KEYSTORE_BASE64" || (echo 'GitHub Secret SIGNING_KEYSTORE_BASE64 belum diisi' && exit 1)
-          mkdir -p android/app
+          set -e
+          test -n "$SIGNING_KEYSTORE_BASE64"
+          test -n "$SIGNING_KEYSTORE_PASSWORD"
+          test -n "$SIGNING_KEY_ALIAS"
+          test -n "$SIGNING_KEY_PASSWORD"
+
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/jsn-release.keystore
-          python3 scripts/configure-signing.py
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, os
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          if "signingConfigs {" not in s:
+              marker = "    buildTypes {"
+              if marker not in s:
+                  raise SystemExit("buildTypes tidak ditemukan")
+              signing = """
+              signingConfigs {
+                  release {
+                      storeFile file("jsn-release.keystore")
+                      storePassword System.getenv("SIGNING_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("SIGNING_KEY_ALIAS")
+                      keyPassword System.getenv("SIGNING_KEY_PASSWORD")
+                  }
+              }
+
+          """
+              s = s.replace(marker, signing + marker, 1)
+
+          pattern = r'(buildTypes\\s*\\{\\s*release\\s*\\{)'
+          if not re.search(pattern, s):
+              raise SystemExit("Konfigurasi release tidak ditemukan")
+
+          if "signingConfig signingConfigs.release" not in s:
+              s = re.sub(
+                  pattern,
+                  r'\\1\n            signingConfig signingConfigs.release',
+                  s,
+                  count=1
+              )
+
+          run_number = os.environ["GITHUB_RUN_NUMBER"]
+          s, count = re.subn(
+              r'versionCode\\s+\\d+',
+              'versionCode ' + run_number,
+              s,
+              count=1
+          )
+
+          p.write_text(s)
+          print("Konfigurasi signing selesai.")
+          PY
 
       - name: Build signed Release APK
         working-directory: android
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
