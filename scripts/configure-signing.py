@@ -1,15 +1,16 @@
 from pathlib import Path
-import os, re
+import os
+import re
 
-p = Path('android/app/build.gradle')
+p = Path("android/app/build.gradle")
 s = p.read_text()
 
-if 'signingConfigs {' not in s:
-    marker = '    buildTypes {'
-    if marker not in s:
-        raise SystemExit('Bagian buildTypes tidak ditemukan')
-
-    signing = '''    signingConfigs {
+# Pastikan signingConfigs tersedia
+if "signingConfigs" not in s:
+    s = re.sub(
+        r'android\s*\{',
+        '''android {
+    signingConfigs {
         release {
             storeFile file("jsn-release.keystore")
             storePassword System.getenv("SIGNING_KEYSTORE_PASSWORD")
@@ -17,22 +18,21 @@ if 'signingConfigs {' not in s:
             keyPassword System.getenv("SIGNING_KEY_PASSWORD")
         }
     }
+''',
+        s,
+        count=1
+    )
 
-'''
-    s = s.replace(marker, signing + marker, 1)
-
-pattern = r'(buildTypes\s*\{\s*release\s*\{)'
-if not re.search(pattern, s):
-    raise SystemExit('Konfigurasi release tidak ditemukan')
-
+# Pasang signing pada build release
 s = re.sub(
-    pattern,
+    r'(release\s*\{)',
     r'\1\n            signingConfig signingConfigs.release',
     s,
     count=1
 )
 
-run_number = os.environ.get('GITHUB_RUN_NUMBER', '1')
+# Naikkan versionCode
+run_number = os.environ["GITHUB_RUN_NUMBER"]
 s, count = re.subn(
     r'versionCode\s+\d+',
     'versionCode ' + run_number,
@@ -40,8 +40,5 @@ s, count = re.subn(
     count=1
 )
 
-if count == 0:
-    raise SystemExit('versionCode tidak ditemukan')
-
 p.write_text(s)
-print('Konfigurasi berhasil dipasang.')
+print("Signing APK berhasil dikonfigurasi.")
