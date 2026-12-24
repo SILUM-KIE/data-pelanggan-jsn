@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Android signed APK
+    name: Build Android Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -26,6 +26,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -53,10 +54,11 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
       - name: Show generated Gradle
-      run: |
-        echo "===== APP BUILD GRADLE ====="
-        cat android/app/build.gradle
+        run: |
+          echo "===== APP BUILD GRADLE ====="
+          cat android/app/build.gradle
 
       - name: Apply optional app icon
         run: |
@@ -73,7 +75,7 @@ jobs:
             done
           fi
 
-      - name: Configure permanent APK signing
+      - name: Configure Android release signing
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
@@ -81,68 +83,12 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          set -e
-          test -n "$SIGNING_KEYSTORE_BASE64"
-          test -n "$SIGNING_KEYSTORE_PASSWORD"
-          test -n "$SIGNING_KEY_ALIAS"
-          test -n "$SIGNING_KEY_PASSWORD"
-
+          test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Secret SIGNING_KEYSTORE_BASE64 belum diisi" && exit 1)
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/jsn-release.keystore
+          python3 scripts/configure-signing.py
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import re, os
-
-          p = Path("android/app/build.gradle")
-          s = p.read_text()
-
-          if "signingConfigs {" not in s:
-              marker = "    buildTypes {"
-              if marker not in s:
-                  raise SystemExit("buildTypes tidak ditemukan")
-              signing = """
-              signingConfigs {
-                  release {
-                      storeFile file("jsn-release.keystore")
-                      storePassword System.getenv("SIGNING_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("SIGNING_KEY_ALIAS")
-                      keyPassword System.getenv("SIGNING_KEY_PASSWORD")
-                  }
-              }
-
-          """
-              s = s.replace(marker, signing + marker, 1)
-
-          pattern = r'(buildTypes\\s*\\{\\s*release\\s*\\{)'
-          if not re.search(pattern, s):
-              raise SystemExit("Konfigurasi release tidak ditemukan")
-
-          if "signingConfig signingConfigs.release" not in s:
-              s = re.sub(
-                  pattern,
-                  r'\\1\n            signingConfig signingConfigs.release',
-                  s,
-                  count=1
-              )
-
-          run_number = os.environ["GITHUB_RUN_NUMBER"]
-          s, count = re.subn(
-              r'versionCode\\s+\\d+',
-              'versionCode ' + run_number,
-              s,
-              count=1
-          )
-
-          p.write_text(s)
-          print("Konfigurasi signing selesai.")
-          PY
-
-      - name: Build signed Release APK
+      - name: Build Release APK
         working-directory: android
-        env:
-          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
@@ -153,4 +99,4 @@ jobs:
           name: data-pelanggan-jsn-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
