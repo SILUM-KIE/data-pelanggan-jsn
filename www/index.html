@@ -973,12 +973,20 @@
       ]);
 
       if (typeof doc.autoTable === 'function') {
+        const catatanColIndex = head.indexOf('Catatan');
+        const columnStyles = {};
+        if (catatanColIndex >= 0) {
+          // Beri ruang lebih besar untuk catatan dan biarkan teks turun baris.
+          columnStyles[catatanColIndex] = { cellWidth: 58, overflow: 'linebreak', valign: 'top' };
+        }
         doc.autoTable({
           head: [head], body, startY: 30,
-          styles: { fontSize: 8.2, cellPadding: 2.1, overflow: 'linebreak' },
-          headStyles: { fillColor: [13, 148, 136], fontSize: 8.2 },
+          tableWidth: 'auto',
+          styles: { fontSize: 7.6, cellPadding: 2.1, overflow: 'linebreak', valign: 'middle' },
+          headStyles: { fillColor: [13, 148, 136], fontSize: 7.8 },
+          columnStyles,
           alternateRowStyles: { fillColor: [248, 250, 252] },
-          margin: { left: 10, right: 10 }
+          margin: { left: 8, right: 8 }
         });
       } else {
         window.print();
@@ -1031,23 +1039,43 @@
         { key: 'bayar', title: 'Bayar', w: 85 },
         { key: 'metode', title: 'Metode', w: 105 },
         { key: 'jaringan', title: 'Jaringan', w: 85 },
-        { key: 'catatan', title: 'Catatan', w: 180 }
+        { key: 'catatan', title: 'Catatan', w: 390 }
       ];
 
       const padX = 24;
       const headerH = 84;
       const thH = 38;
-      const rowH = 32;
+      const minRowH = 34;
+      const lineH = 17;
       const footH = 44;
       const tableW = cols.reduce((s, c) => s + c.w, 0);
       const width = tableW + padX * 2;
-      const height = headerH + thH + rows.length * rowH + footH + 16;
 
       const scale = 2; // Crisp HD output
       const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.font = '12.5px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      function wrapCatatan(value, maxWidth) {
+        const words = String(value ?? '-').split(/\s+/);
+        const lines = [];
+        let line = '';
+        words.forEach(word => {
+          const candidate = line ? `${line} ${word}` : word;
+          if (line && ctx.measureText(candidate).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = candidate;
+          }
+        });
+        if (line) lines.push(line);
+        return lines.length ? lines : ['-'];
+      }
+      const wrappedNotes = rows.map(r => wrapCatatan(r.catatan || '-', 374));
+      const rowHeights = wrappedNotes.map(lines => Math.max(minRowH, lines.length * lineH + 12));
+      const height = headerH + thH + rowHeights.reduce((sum, h) => sum + h, 0) + footH + 16;
       canvas.width = width * scale;
       canvas.height = height * scale;
-      const ctx = canvas.getContext('2d');
       ctx.scale(scale, scale);
 
       // Background
@@ -1080,20 +1108,20 @@
       });
       y += thH;
 
-      // Helper to clip text neatly inside column
-      function drawCellText(text, cx, cy, maxW) {
+      // Helper untuk teks biasa dalam kolom.
+      function drawCellText(text, cx, cy, maxW, cellH) {
         const s = String(text ?? '-');
         ctx.save();
         ctx.beginPath();
-        ctx.rect(cx + 4, cy - 18, maxW - 8, rowH);
+        ctx.rect(cx + 4, cy - 18, maxW - 8, cellH);
         ctx.clip();
         ctx.fillText(s, cx + 8, cy);
         ctx.restore();
       }
 
-      // Table Rows
-      ctx.font = '12.5px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      // Baris otomatis meninggi mengikuti panjang catatan; teks tidak dipotong.
       rows.forEach((r, idx) => {
+        const rowH = rowHeights[idx];
         ctx.fillStyle = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
         ctx.fillRect(padX, y, tableW, rowH);
 
@@ -1127,7 +1155,18 @@
           } else {
             ctx.fillStyle = '#0f172a';
           }
-          drawCellText(dataMap[c.key], x, y + 21, c.w);
+          if (c.key === 'catatan') {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x + 4, y + 4, c.w - 8, rowH - 8);
+            ctx.clip();
+            wrappedNotes[idx].forEach((line, lineIndex) => {
+              ctx.fillText(line, x + 8, y + 20 + lineIndex * lineH);
+            });
+            ctx.restore();
+          } else {
+            drawCellText(dataMap[c.key], x, y + Math.min(21, rowH - 8), c.w, rowH);
+          }
           x += c.w;
         });
 
