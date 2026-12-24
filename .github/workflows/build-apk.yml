@@ -14,10 +14,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build Android Debug APK
+    name: Build Android signed APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -59,7 +58,6 @@ jobs:
           if [ -f assets/icon-512.png ]; then
             for dir in android/app/src/main/res/mipmap-*; do
               if [ -d "$dir" ]; then
-                # Android adaptive icon folder must keep XML files, not PNG duplicates.
                 if [ "$(basename "$dir")" = "mipmap-anydpi-v26" ]; then
                   rm -f "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
                   continue
@@ -70,16 +68,29 @@ jobs:
             done
           fi
 
-      - name: Build Debug APK
+      - name: Configure permanent APK signing
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || (echo 'GitHub Secret SIGNING_KEYSTORE_BASE64 belum diisi' && exit 1)
+          mkdir -p android/app
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/jsn-release.keystore
+          python3 scripts/configure-signing.py
+
+      - name: Build signed Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: data-pelanggan-jsn-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: data-pelanggan-jsn-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
