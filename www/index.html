@@ -973,20 +973,29 @@
       ]);
 
       if (typeof doc.autoTable === 'function') {
-        const catatanColIndex = head.indexOf('Catatan');
+        // Lebar kolom dibuat tetap agar seluruh tabel pas di A4 landscape.
+        // Kolom Catatan mendapat ruang paling besar dan teks panjang otomatis turun baris.
+        const widths = hideIp
+          ? [9, 30, 42, 14, 24, 19, 15, 18, 18, 92]
+          : [9, 27, 35, 13, 23, 20, 17, 14, 18, 18, 87];
         const columnStyles = {};
-        if (catatanColIndex >= 0) {
-          // Beri ruang lebih besar untuk catatan dan biarkan teks turun baris.
-          columnStyles[catatanColIndex] = { cellWidth: 58, overflow: 'linebreak', valign: 'top' };
-        }
+        widths.forEach((cellWidth, index) => {
+          columnStyles[index] = {
+            cellWidth,
+            overflow: 'linebreak',
+            valign: 'top'
+          };
+        });
         doc.autoTable({
           head: [head], body, startY: 30,
-          tableWidth: 'auto',
-          styles: { fontSize: 7.6, cellPadding: 2.1, overflow: 'linebreak', valign: 'middle' },
-          headStyles: { fillColor: [13, 148, 136], fontSize: 7.8 },
+          tableWidth: 281,
+          styles: { fontSize: 6.8, cellPadding: 1.5, overflow: 'linebreak', valign: 'top', lineWidth: 0.1 },
+          headStyles: { fillColor: [13, 148, 136], fontSize: 7.0, valign: 'middle' },
           columnStyles,
           alternateRowStyles: { fillColor: [248, 250, 252] },
-          margin: { left: 8, right: 8 }
+          margin: { left: 8, right: 8 },
+          showHead: 'everyPage',
+          rowPageBreak: 'avoid'
         });
       } else {
         window.print();
@@ -1039,7 +1048,7 @@
         { key: 'bayar', title: 'Bayar', w: 85 },
         { key: 'metode', title: 'Metode', w: 105 },
         { key: 'jaringan', title: 'Jaringan', w: 85 },
-        { key: 'catatan', title: 'Catatan', w: 390 }
+        { key: 'catatan', title: 'Catatan', w: 560 }
       ];
 
       const padX = 24;
@@ -1059,7 +1068,20 @@
         const words = String(value ?? '-').split(/\s+/);
         const lines = [];
         let line = '';
-        words.forEach(word => {
+        words.forEach(originalWord => {
+          let word = originalWord;
+          // Pecah juga kata/nomor yang sangat panjang tanpa spasi agar tidak terpotong.
+          while (word && ctx.measureText(word).width > maxWidth) {
+            let part = '';
+            while (word && ctx.measureText(part + word[0]).width <= maxWidth) {
+              part += word[0];
+              word = word.slice(1);
+            }
+            if (!part) { part = word[0]; word = word.slice(1); }
+            if (line) { lines.push(line); line = ''; }
+            lines.push(part);
+          }
+          if (!word) return;
           const candidate = line ? `${line} ${word}` : word;
           if (line && ctx.measureText(candidate).width > maxWidth) {
             lines.push(line);
@@ -1071,7 +1093,7 @@
         if (line) lines.push(line);
         return lines.length ? lines : ['-'];
       }
-      const wrappedNotes = rows.map(r => wrapCatatan(r.catatan || '-', 374));
+      const wrappedNotes = rows.map(r => wrapCatatan(r.catatan || '-', 544));
       const rowHeights = wrappedNotes.map(lines => Math.max(minRowH, lines.length * lineH + 12));
       const height = headerH + thH + rowHeights.reduce((sum, h) => sum + h, 0) + footH + 16;
       canvas.width = width * scale;
@@ -1120,6 +1142,7 @@
       }
 
       // Baris otomatis meninggi mengikuti panjang catatan; teks tidak dipotong.
+      ctx.font = '12.5px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
       rows.forEach((r, idx) => {
         const rowH = rowHeights[idx];
         ctx.fillStyle = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
@@ -1176,7 +1199,7 @@
       // Outer border
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 1;
-      ctx.strokeRect(padX, headerH, tableW, thH + rows.length * rowH);
+      ctx.strokeRect(padX, headerH, tableW, y - headerH);
 
       // Footer
       ctx.fillStyle = '#64748b';
