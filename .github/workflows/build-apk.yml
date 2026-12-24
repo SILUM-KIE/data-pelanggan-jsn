@@ -54,9 +54,11 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Show generated Gradle
+      - name: Show generated Gradle files
         run: |
-          echo "===== APP BUILD GRADLE ====="
+          echo "===== ANDROID ROOT BUILD.GRADLE ====="
+          cat android/build.gradle
+          echo "===== APP BUILD.GRADLE BEFORE SIGNING ====="
           cat android/app/build.gradle
 
       - name: Apply optional app icon
@@ -84,10 +86,20 @@ jobs:
         run: |
           test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Secret SIGNING_KEYSTORE_BASE64 belum diisi" && exit 1)
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/jsn-release.keystore
+          test -s android/app/jsn-release.keystore || (echo "File keystore gagal dibuat" && exit 1)
           python3 scripts/configure-signing.py
+
+      - name: Show configured app Gradle
+        run: |
+          echo "===== APP BUILD.GRADLE AFTER SIGNING ====="
+          cat android/app/build.gradle
 
       - name: Build Release APK
         working-directory: android
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
