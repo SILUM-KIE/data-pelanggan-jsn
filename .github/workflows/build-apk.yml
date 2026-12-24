@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Android Debug APK
+    name: Build Android Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -54,32 +54,40 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Apply optional app icon
+      - name: Apply JSN app icons (legacy and adaptive)
         run: |
-          if [ -f assets/icon-512.png ]; then
-            for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ]; then
-                # Android adaptive icon folder must keep XML files, not PNG duplicates.
-                if [ "$(basename "$dir")" = "mipmap-anydpi-v26" ]; then
-                  rm -f "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
-                  continue
-                fi
-                cp assets/icon-512.png "$dir/ic_launcher.png"
-                cp assets/icon-512.png "$dir/ic_launcher_round.png"
-              fi
-            done
-          fi
+          test -d assets/android-res || (echo "Folder assets/android-res tidak ditemukan" && exit 1)
+          cp -R assets/android-res/. android/app/src/main/res/
+          echo "Icon JSN applied:"
+          find android/app/src/main/res -path '*mipmap*' -name 'ic_launcher*' -type f | sort
 
-      - name: Build Debug APK
+      - name: Show generated Gradle
+        run: |
+          echo "===== APP BUILD GRADLE ====="
+          cat android/app/build.gradle
+
+      - name: Configure Android release signing
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Secret SIGNING_KEYSTORE_BASE64 belum diisi" && exit 1)
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/jsn-release.keystore
+          python3 scripts/configure-signing.py
+
+      - name: Build Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: data-pelanggan-jsn-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: data-pelanggan-jsn-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
